@@ -1,0 +1,28 @@
+const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright')
+const assert=require('node:assert/strict')
+const {pathToFileURL}=require('node:url')
+;(async()=>{
+ const browser=await chromium.launch({channel:'chrome',args:['--disable-webgl']})
+ try{
+ const p=await browser.newPage(),errors=[]
+ p.on('pageerror',e=>errors.push(e.message))
+ await p.goto(pathToFileURL(process.cwd()+'/HearTown.html').href)
+ await p.evaluate(()=>localStorage.setItem('HearTown.1',JSON.stringify({cm:100,reader:true,cane:true})));await p.reload()
+ await p.clock.install({time:new Date('2026-01-01T00:00:00Z')});await p.clock.pauseAt(new Date('2026-01-01T00:00:01Z'))
+ const click=k=>p.locator('button[data-cmd="'+k+'"]:visible').last().evaluate(e=>e.click())
+ for(const k of ['start','choose','saveStep','region0','place0','enterPlace','quest0','begin'])await click(k)
+ assert.match(await p.innerText('#caption'),/짖는 소리/)
+ await p.clock.runFor(4000);assert.match(await p.innerText('#caption'),/6미터.*10미터.*14미터/)
+ await p.clock.runFor(15000)
+ for(let i=0;i<6;i++)await click('up')
+ await click('askHint');await click('duelstart')
+ assert.equal(await p.locator('.rolling .dieCube').count(),2)
+ assert.doesNotMatch(await p.innerText('#diceResult'),/합계/)
+ await p.clock.runFor(980)
+ assert.equal(await p.locator('.rolling').count(),0)
+ const values=(await p.innerText('#diceResult')).match(/\d+/g).map(Number)
+ assert.equal(values[2],values[0]+values[1]);assert.equal(await p.locator('.dieCube span').count(),12)
+ assert.deepEqual(errors,[])
+ console.log('PASS opening geometry, two rolling dice and delayed reveal matching the target beat')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

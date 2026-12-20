@@ -1,0 +1,57 @@
+const assert=require('node:assert/strict')
+const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright')
+;(async()=>{
+ const browser=await chromium.launch({channel:'chrome',args:['--disable-webgl']})
+ try{
+ const p=await browser.newPage(),errors=[]
+ p.on('pageerror',e=>errors.push(String(e)))
+ await p.goto(require('url').pathToFileURL(process.cwd()+'/HearTown.html').href)
+ await p.evaluate(()=>localStorage.setItem('HearTown.1',JSON.stringify({cm:100,reader:true})))
+ await p.reload()
+ const c=k=>p.locator((k==='close'?'dialog ':'')+'button[data-cmd="'+k+'"]:visible').last().evaluate(b=>b.click())
+ const state=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('HearTown.1')))
+ await c('start')
+ await p.locator('[data-option=cane]').focus();await p.keyboard.press('Space')
+ await c('choose');await c('saveStep');await c('region0');await c('place0');await c('enterPlace');await c('quest0');await c('begin')
+ await p.locator('.playground').focus();await p.keyboard.press('v')
+ assert.doesNotMatch(await p.innerText('#caption'),/열림|길 경계/)
+ await p.keyboard.press('m');assert.match(await p.innerText('#caption'),/6미터.*6미터.*10미터.*14미터/)
+ await p.keyboard.press('s');assert.match(await p.innerText('dialog'),/궁문/)
+ await c('soundDistances');assert.match(await p.innerText('#note'),/걸음/)
+ await c('close')
+ for(let i=0;i<6;i++){await c('up');if((await state()).travel.run.guideTime>0)await c('auto');if(await p.locator('dialog[open]').count())break}
+ assert.equal(await p.locator('dialog button').count(),2);await c('passHint');await c('pause');await c('select')
+ await c('region0');await c('place0');await c('enterPlace');await c('quest2')
+ await c('itemPractice');await c('itemSound1');await c('close')
+ await p.clock.install({time:new Date('2026-01-01T00:00:00Z')});await p.clock.pauseAt(new Date('2026-01-01T00:00:01Z'))
+ for(let m=1;m<=5;m++){
+ await c('time'+m);await c('begin');await p.clock.runFor(4100)
+ await c('pause');const before=await p.innerText('#stats');await p.clock.fastForward(7000)
+ assert.equal(await p.innerText('#stats'),before);await c('resume')
+ assert.ok((await state()).travel.run.remain>m*60-2)
+ if(m<5){await c('pause');await c('select');await c('region0');await c('place0');await c('enterPlace');await c('quest2')}
+ }
+ await p.clock.runFor(4300)
+ await p.evaluate(()=>Math.random=()=>.02)
+ await c('interact');await c('passHint')
+ await c('pause');await c('title')
+ const map=(await import('./world.mjs')).mapFor((await import('./travel.mjs')).places[0],2)
+ const box=(await state()).travel.run.boxes[0],n=map.nodes[box.id],d=n.ways.findIndex(w=>w&&w.length>=2)
+ const v=[[0,-1],[1,0],[0,1],[-1,0]][d],pos={x:n.x+v[0]*3,z:n.z+v[1]*3,dir:(d+2)%4}
+ await p.evaluate(pos=>{const v=JSON.parse(localStorage.getItem('HearTown.1')),g=v.travel.run;Object.assign(g.p,pos);g.hunter.x=-30;g.hunter.z=-30;localStorage.setItem('HearTown.1',JSON.stringify(v))},pos)
+ await p.reload();await c('restore');await c('resume');await c('up');assert.match(await p.innerText('#caption'),/아이템은 .*에 있어요/);await c('up');assert.match(await p.innerText('#caption'),/아이템 획득/);assert.equal((await state()).travel.run.guideTime,10)
+ await c('pause');await p.clock.fastForward(6000);await c('resume');assert.equal((await state()).travel.run.guideTime,10);await c('auto')
+ // Deterministic saved inventory exercises the same menus as an acquired item.
+ await c('pause');await c('title')
+ await p.evaluate(()=>{let v=JSON.parse(localStorage.getItem('HearTown.1'));v.travel.run.items=[2,1];localStorage.setItem('HearTown.1',JSON.stringify(v))})
+ await p.reload();await c('restore');await c('resume')
+ await c('bag');await c('useItem0');await c('activate');assert.equal((await state()).travel.run.feathers,8)
+ await c('bag');await c('useItem0');await c('throwDir0');await c('throwRange3');await c('throwNow3');assert.deepEqual((await state()).travel.run.items,[])
+ await c('pause');await c('title')
+ await p.evaluate(()=>{let v=JSON.parse(localStorage.getItem('HearTown.1'));v.travel.run.remain=.4;localStorage.setItem('HearTown.1',JSON.stringify(v))})
+ await p.reload();await c('restore');await c('resume');await p.clock.runFor(700)
+ assert.match(await p.innerText('main'),/모험 성공/);assert.ok((await state()).travel.stars.includes(2))
+ assert.deepEqual(errors,[])
+ console.log('PASS cane and layout keys, six questions, five durations pause, pickup/cancel/use, restore, lure, feather, timed reward')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

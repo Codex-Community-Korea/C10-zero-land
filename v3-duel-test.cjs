@@ -1,0 +1,42 @@
+const {chromium}=require(process.env.PLAYWRIGHT_PATH||'playwright')
+const assert=require('node:assert/strict')
+;(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true,args:['--disable-webgl']})
+ try{
+ const p=await browser.newPage()
+ const c=k=>p.evaluate(k=>{const el=document.querySelector((document.querySelector('dialog[open]')?'dialog ':'main ')+'[data-cmd="'+k+'"]');if(!el)throw Error(k+' '+document.body.innerText.slice(-400));el.click()},k)
+ await p.goto(require('url').pathToFileURL(process.cwd()+'/HearTown.html').href)
+ await p.evaluate(()=>localStorage.setItem('HearTown.1',JSON.stringify({cm:100,reader:true,done:[0,1,2]})))
+ await p.reload()
+ await p.clock.install({time:new Date('2026-01-01T00:00:00Z')});await p.clock.pauseAt(new Date('2026-01-01T00:00:02Z'))
+ await c('start');await c('choose');await c('saveStep');await c('region0');await c('place0');await c('enterPlace');await c('quest0');await p.evaluate(()=>Math.random=()=>.99);await c('begin')
+ await p.evaluate(()=>Math.random=()=>.99)
+ for(let i=0;i<6;i++)await c('up')
+ const base=(await p.evaluate(()=>JSON.parse(localStorage.getItem("HearTown.1")).travel.notes));await c('askHint');await c('duelgame2');await c('duelstart');await p.clock.runFor(22000)
+ await c('duelp3');await c('duelp4');await c('duelok')
+ const s=()=>p.evaluate(()=>JSON.parse(localStorage.getItem('HearTown.1')).travel)
+ await p.clock.runFor(600)
+ assert.match(await p.innerText('dialog'),/어떤 힌트/)
+ await c('questReward');assert.match(await p.innerText('dialog'),/힌트 획득/)
+ const after=await s();assert.equal(after.run.detail,true);assert.equal(after.notes,base+10)
+ await c('passHint');await c('interact');assert.deepEqual(await p.locator('dialog button').allTextContents(),['대결하기','지나가기'])
+ await c('askHint');await c('duelgame2');await c('duelstart');await p.clock.runFor(22000)
+ assert.match(await p.innerText('dialog'),/일번/);await c('duelp3');await c('duelp4');await c('duelok')
+ await c('itemReward');assert.match(await p.innerText('dialog'),/아이템까지.*미터/);assert.equal((await s()).notes,base+10)
+ await c('passHint')
+ await c('left');for(let i=0;i<6&&!await p.locator('dialog[open]').count();i++)await c('up')
+ await c('askHint');await c('duelstart')
+ assert.equal(await p.locator('.toastStage:not(.popped) .breadSlice').count(),1)
+ for(let i=0;i<75&&!await p.locator('.toastStage.popped').count();i++)await p.clock.runFor(100)
+ assert.equal(await p.locator('.toastStage.popped').count(),1)
+ assert.equal(await p.innerText('#signal'),'팝!')
+ for(let i=0;i<5;i++){
+ await p.clock.runFor(13000)
+ if(i<4)await c('duelnext')
+ }
+ assert.match(await p.innerText('dialog'),/패배/);assert.equal((await s()).notes,base+10)
+ console.log('PASS alternative challenge win, another resident loss, one reward and retained strong clue')
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})
+
+
